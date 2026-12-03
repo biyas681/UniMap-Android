@@ -36,6 +36,7 @@ import java.util.Date
 import java.util.Locale
 import org.json.JSONArray
 import androidx.core.graphics.toColorInt
+import android.webkit.GeolocationPermissions
 
 @SuppressLint("IntentReset", "QueryPermissionsNeeded")
 class MainActivity : AppCompatActivity() {
@@ -68,6 +69,27 @@ class MainActivity : AppCompatActivity() {
     private var pendingCameraCaptureUri: Uri? = null
     private var pendingCameraCaptureFile: File? = null
     private var pendingWebPermissionRequest: PendingWebPermissionRequest? = null
+    private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
+private var pendingGeolocationOrigin: String? = null
+
+private val locationPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted =
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+
+        val callback = pendingGeolocationCallback
+        val origin = pendingGeolocationOrigin
+
+        pendingGeolocationCallback = null
+        pendingGeolocationOrigin = null
+
+        if (callback != null && origin != null) {
+            callback.invoke(origin, granted, false)
+        }
+    }
     private val webPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             val pending = pendingWebPermissionRequest ?: return@registerForActivityResult
@@ -150,6 +172,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        webView.settings.setGeolocationEnabled(true)
         webView.settings.mediaPlaybackRequiresUserGesture = false
         webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
@@ -158,6 +181,38 @@ class MainActivity : AppCompatActivity() {
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
         webView.webChromeClient = object : WebChromeClient() {
+
+            override fun onGeolocationPermissionsShowPrompt(
+    origin: String?,
+    callback: GeolocationPermissions.Callback?
+) {
+    if (origin == null || callback == null) return
+
+    val fineGranted =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    val coarseGranted =
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    if (fineGranted || coarseGranted) {
+        callback.invoke(origin, true, false)
+    } else {
+        pendingGeolocationCallback = callback
+        pendingGeolocationOrigin = origin
+
+        locationPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
+            }
+
+
+            
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 if (consoleMessage != null) {
                     Log.d(
